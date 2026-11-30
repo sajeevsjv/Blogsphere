@@ -13,6 +13,7 @@ const Signup = () => {
   });
 
   const [errors, setErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const validateField = (name, value) => {
     let error = '';
@@ -68,11 +69,13 @@ const Signup = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
     } else {
       setErrors({});
+      setIsSubmitting(true);
 
       try {
         const response = await axios({
@@ -85,17 +88,18 @@ const Signup = () => {
         });
 
         const message = response.data.message;
-        toast.success(message);
-        setTimeout(() => {
-          navigate('/login');
-        }, 2000);
+        toast.success(message || 'Account created', { toastId: 'signup-success' });
+        navigate('/login');
       } catch (error) {
         if (error.response) {
           const message = error.response.data.message;
-          toast.error(message);
+          toast.error(message || 'Signup failed', { toastId: 'signup-error' });
         } else {
           console.log('error:', error);
+          toast.error('Something went wrong. Please try again.', { toastId: 'signup-error' });
         }
+      } finally {
+        setIsSubmitting(false);
       }
     }
   };
@@ -177,9 +181,10 @@ const Signup = () => {
 
           <button
             type="submit"
-            className="mt-2 w-full rounded-full bg-btn-primary py-3.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition hover:bg-btn-primary-hover"
+            disabled={isSubmitting}
+            className="mt-2 w-full rounded-full bg-btn-primary py-3.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition hover:bg-btn-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Create my account
+            {isSubmitting ? 'Creating account…' : 'Create my account'}
           </button>
         </form>
 

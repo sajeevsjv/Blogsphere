@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import ReactQuill from "react-quill";
 import "react-quill/dist/quill.snow.css";
+import { uploadImageToCloudinary, replaceInlineDataImages } from "../utils/cloudinaryUpload";
 
 const AddBlog = () => {
   const navigate = useNavigate();
@@ -13,11 +14,43 @@ const AddBlog = () => {
     category: "",
     tags: "",
   });
+
   const [editorHtml, setEditorHtml] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [coverProgress, setCoverProgress] = useState(null); // null = idle, 0-100 = uploading
+  const [inlineUploads, setInlineUploads] = useState(0);
+  const quillRef = useRef(null);
+
+  // Toolbar image button: pick a file, upload it straight to Cloudinary, insert the URL.
+  const handleEditorImage = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const editor = quillRef.current?.getEditor();
+      if (!editor) return;
+      const range = editor.getSelection(true);
+      setInlineUploads((n) => n + 1);
+      try {
+        const url = await uploadImageToCloudinary(file, "inline");
+        editor.insertEmbed(range.index, "image", url, "user");
+        editor.setSelection(range.index + 1, 0);
+      } catch (err) {
+        toast.error(err.message, { toastId: "inline-upload-error" });
+      } finally {
+        setInlineUploads((n) => n - 1);
+      }
+    };
+    input.click();
+  };
 
   const modules = useMemo(
     () => ({
-      toolbar: [
+      toolbar: {
+        handlers: { image: handleEditorImage },
+        container: [
         [{ header: [1, 2, 3, false] }],
         ["bold", "italic", "underline", "strike"],
         [{ color: [] }, { background: [] }],
@@ -27,7 +60,8 @@ const AddBlog = () => {
         ["blockquote", "code-block"],
         [{ align: [] }],
         ["clean"],
-      ],
+        ],
+      },
     }),
     []
   );
@@ -53,17 +87,16 @@ const AddBlog = () => {
   const handleChange = (e) => {
     const { name, value } = e.target;
 
+
     if (name === "image") {
       const file = e.target.files[0];
+      e.target.value = ""; // allow re-selecting the same file
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        setFormData((prevData) => ({
-          ...prevData,
-          image: reader.result,
-        }));
-      };
-      reader.readAsDataURL(file);
+      setCoverProgress(0);
+      uploadImageToCloudinary(file, "covers", { onProgress: setCoverProgress })
+        .then((url) => setFormData((prev) => ({ ...prev, image: url })))
+        .catch((err) => toast.error(err.message, { toastId: "cover-upload-error" }))
+        .finally(() => setCoverProgress(null));
       return;
     }
 
@@ -75,6 +108,11 @@ const AddBlog = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    if (coverProgress !== null || inlineUploads > 0) {
+      toast.info("Wait for the images to finish uploading.", { toastId: "uploads-pending" });
+      return;
+    }
 
     const { title, category, tags, image } = formData;
     const plain = editorHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
@@ -88,8 +126,11 @@ const AddBlog = () => {
       .map((tag) => tag.trim())
       .filter(Boolean);
 
+    setIsSubmitting(true);
     try {
       const authToken = localStorage.getItem("authToken");
+      // pasted / dropped images are still base64 at this point
+      const content = await replaceInlineDataImages(editorHtml);
       await axios({
         url: `${import.meta.env.VITE_API_URL}/blogs`,
         method: "POST",
@@ -98,14 +139,14 @@ const AddBlog = () => {
         },
         data: {
           title,
-          content: editorHtml,
+          content,
           content_blocks: [],
           category,
           tags: tagsArray,
           image,
         },
       });
-      toast.success("Article published.");
+      toast.success("Article published.", { toastId: "publish-success" });
       setFormData({
         title: "",
         image: null,
@@ -115,7 +156,9 @@ const AddBlog = () => {
       setEditorHtml("");
       navigate("/blogs");
     } catch (error) {
-      toast.error(error?.response?.data?.message || "Could not publish");
+      toast.error(error?.response?.data?.message || "Could not publish", { toastId: "publish-error" });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -159,7 +202,7 @@ const AddBlog = () => {
               Body <span className="text-red-500">*</span>
             </span>
             <div className="overflow-hidden rounded-2xl border border-violet-200/80 bg-white ring-1 ring-violet-500/10 dark:border-slate-600 dark:bg-slate-900 dark:ring-fuchsia-500/10">
-              <ReactQuill theme="snow" value={editorHtml} onChange={setEditorHtml} modules={modules} formats={formats} placeholder="Start writing…" />
+              <ReactQuill ref={quillRef} theme="snow" value={editorHtml} onChange={setEditorHtml} modules={modules} formats={formats} placeholder="Start writing…" />
             </div>
           </div>
 
@@ -179,9 +222,30 @@ const AddBlog = () => {
               id="image"
               name="image"
               onChange={handleChange}
-              accept="image/*"
-              className="block w-full text-sm font-medium text-slate-600 file:mr-4 file:rounded-full file:border-0 file:bg-btn-primary file:px-4 file:py-2 file:text-sm file:font-bold file:text-white file:shadow-md hover:file:bg-btn-primary-hover dark:text-slate-400"
+              accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+              disabled={coverProgress !== null}
+              className="block w-full text-sm font-medium text-slate-600 file:mr-4 file:rounded-full file:border-0 file:bg-btn-primary file:px-4 file:py-2 file:text-sm file:font-bold file:text-white file:shadow-md hover:file:bg-btn-primary-hover disabled:opacity-60 dark:text-slate-400"
             />
+            {coverProgress !== null && (
+              <div className="mt-3">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-violet-100 dark:bg-slate-800">
+                  <div className="h-full bg-btn-primary transition-all" style={{ width: `${coverProgress}%` }} />
+                </div>
+                <p className="mt-1 text-xs font-medium text-slate-500">Uploading… {coverProgress}%</p>
+              </div>
+            )}
+            {formData.image && coverProgress === null && (
+              <div className="relative mt-3 inline-block">
+                <img src={formData.image} alt="Cover preview" className="h-40 rounded-2xl border border-violet-100 object-cover dark:border-slate-700" />
+                <button
+                  type="button"
+                  onClick={() => setFormData((prev) => ({ ...prev, image: null }))}
+                  className="absolute right-2 top-2 rounded-full bg-black/60 px-2.5 py-1 text-xs font-bold text-white hover:bg-black/80"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col gap-3 border-t border-violet-200/50 pt-8 dark:border-slate-800 sm:flex-row sm:justify-end">
@@ -194,9 +258,10 @@ const AddBlog = () => {
             </button>
             <button
               type="submit"
-              className="rounded-full bg-btn-primary px-8 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-btn-primary-hover"
+              disabled={isSubmitting || coverProgress !== null || inlineUploads > 0}
+              className="rounded-full bg-btn-primary px-8 py-2.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-btn-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Publish
+              {isSubmitting ? "Publishing…" : coverProgress !== null || inlineUploads > 0 ? "Uploading images…" : "Publish"}
             </button>
           </div>
         </form>

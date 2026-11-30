@@ -46,9 +46,8 @@ app.get("/test", (req, res) => {
   });
 
 app.use(express.static("../client"));
-app.use("/upload",express.static("./upload"));
-app.use(express.json({limit : "100mb"}));
-app.use(express.urlencoded({extended : true}));
+app.use(express.json({limit : "2mb"})); // images go straight to Cloudinary, so bodies are small
+app.use(express.urlencoded({extended : true, limit : "2mb"}));
 
 app.use(authRoutes);
 app.use(userRoutes);

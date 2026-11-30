@@ -1,1 +1,7 @@
-node_modules
+# dependencies
+node_modules/
+
+# environment files (keep .env.example)
+.env
+.env.*
+!.env.example

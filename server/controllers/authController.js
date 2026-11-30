@@ -1,73 +1,46 @@
 const jwt = require('jsonwebtoken');
 const users = require('../db/models/users');
 const bcrypt = require('bcrypt');
-const { success_function, error_function} = require("../utils/response-handler");
+const { success_function, error_function } = require("../utils/response-handler");
 
 exports.login = async (req, res) => {
     try {
-        let email = req.body.email;
-        console.log("email :", email);
+        const { email, password } = req.body;
 
-        let password = req.body.password;
-        console.log("password:", password);
+        const user = await users.findOne({ email }).select("name password user_type").lean();
 
-        //validations
-        let user = await users.findOne({ email });
-        console.log("user :", user);
-
-        if (user) {
-            let db_password = user.password;
-            console.log("db_password :", db_password);
-
-            let passwordMatch = bcrypt.compareSync(password, db_password);
-            console.log("passwordMatch :", passwordMatch);
-
-            const user_type = user.user_type;
-            const user_id = user._id;
-
-            if (passwordMatch) {
-                let token = jwt.sign({ user_id: user.id }, process.env.PRIVATE_KEY, { expiresIn: "10d" });
-                let data = {
-                    token,
-                    user_type,
-                    user_id,
-                    user_name: user.name || ""
-                }
-                let response = success_function({
-                    statusCode: 200,
-                    data,
-                    message: "Login succesful"
-                });
-                res.status(response.statusCode).send(response);                
-                return;
-            }
-            else {
-                let response = error_function({
-                    statusCode: 400,
-                    message: "Invalid password"
-                });
-
-                res.status(res.statusCode).send(response);
-            }
+        if (!user) {
+            const response = error_function({ statusCode: 400, message: "user not found" });
+            return res.status(response.statusCode).send(response);
         }
 
-        else {
-            let response = error_function({
-                statusCode: 400,
-                message: "user not found"
+        // async compare so the event loop isn't blocked for other requests
+        const passwordMatch = await bcrypt.compare(password, user.password);
 
-            });
-
-            res.status(response.statusCode).send(response);
+        if (!passwordMatch) {
+            const response = error_function({ statusCode: 400, message: "Invalid password" });
+            return res.status(response.statusCode).send(response);
         }
+
+        const token = jwt.sign({ user_id: user._id }, process.env.PRIVATE_KEY, { expiresIn: "10d" });
+        const response = success_function({
+            statusCode: 200,
+            data: {
+                token,
+                user_type: user.user_type,
+                user_id: user._id,
+                user_name: user.name || ""
+            },
+            message: "Login succesful"
+        });
+        return res.status(response.statusCode).send(response);
     }
     catch (error) {
-        console.log("error:", error);
-
-        let response = error_function({
+        console.log("login error:", error.message);
+        const response = error_function({
             statusCode: 400,
             message: error.message ? error.message : "something went wrong"
-        })
-        res.status(response.statusCode).send(response);
+        });
+        return res.status(response.statusCode).send(response);
     }
 }

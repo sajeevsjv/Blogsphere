@@ -10,21 +10,14 @@ exports.signup = async function (req, res) {
   try {
 
     let body = req.body;
-    console.log("body : ", body);
-
     let name = req.body.name;
-    console.log("name : ", name);
-
     let emails = req.body.email;
-    console.log("email : ", emails);
-
-    password = body.password;
+    let password = body.password;
 
     let findUser = await users.findOne({ email: emails });
     
 
     let user_type_fromSignup = body.user_type;
-    console.log("user_type from input :",user_type_fromSignup);
     let usertype = await  user_types.findOne({user_type : user_type_fromSignup || "user"});
     if(usertype){
       body.user_type = usertype._id;
@@ -49,8 +42,8 @@ exports.signup = async function (req, res) {
       return;
     }
 
-    const salt = bcrypt.genSaltSync(10);
-    const hashed_password = bcrypt.hashSync(password, salt);
+    // async hashing so the event loop isn't blocked for other requests
+    const hashed_password = await bcrypt.hash(password, 10);
 
     body.password = hashed_password;
 

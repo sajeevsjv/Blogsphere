@@ -10,6 +10,7 @@ function setaccessControl(access_types){
 }
 
 router.get("/categories",setaccessControl("1,2"),blogController.loadCategories);
+router.get("/uploads/signature", setaccessControl("1,2"), blogController.getUploadSignature);
 router.post("/blogs", setaccessControl("1,2"), blogController.createBlog);
 router.get("/blogs", setaccessControl("*"), blogController.getAllBlogs);
 router.get("/blogs/:blogId", setaccessControl("*"), blogController.getSingleBlog);

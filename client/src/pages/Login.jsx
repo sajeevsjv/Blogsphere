@@ -30,6 +30,8 @@ const Login = () => {
 
 
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const handleChange = (e) => {
 
     const { name, value } = e.target;
@@ -44,17 +46,14 @@ const Login = () => {
 
     e.preventDefault();
 
-
+    if (isSubmitting) return;
 
     if (!data.email || !data.password) {
-
-      toast.error('Please fill in all fields');
-
+      toast.error('Please fill in all fields', { toastId: 'login-error' });
       return;
-
     }
 
-
+    setIsSubmitting(true);
 
     try {
 
@@ -78,10 +77,6 @@ const Login = () => {
 
       const { message, data: userData } = response.data;
 
-      toast.success(message);
-
-
-
       const { token, user_id, user_type, user_name } = userData;
 
       localStorage.setItem('authToken', token);
@@ -104,13 +99,8 @@ const Login = () => {
 
       setIsLoggedIn(true);
 
-
-
-      setTimeout(() => {
-
-        navigate('/');
-
-      }, 2000);
+      toast.success(message || 'Login successful', { toastId: 'login-success' });
+      navigate('/');
 
     } catch (error) {
 
@@ -118,16 +108,18 @@ const Login = () => {
 
         const { message } = error.response.data;
 
-        toast.error(message);
+        toast.error(message || 'Login failed', { toastId: 'login-error' });
 
       } else {
 
         console.error('Error:', error);
 
-        toast.error('Something went wrong. Please try again.');
+        toast.error('Something went wrong. Please try again.', { toastId: 'login-error' });
 
       }
 
+    } finally {
+      setIsSubmitting(false);
     }
 
   };
@@ -235,15 +227,11 @@ const Login = () => {
 
 
           <button
-
             type="submit"
-
-            className="w-full rounded-full bg-btn-primary py-3.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition hover:bg-btn-primary-hover"
-
+            disabled={isSubmitting}
+            className="w-full rounded-full bg-btn-primary py-3.5 text-sm font-bold text-white shadow-lg shadow-indigo-500/30 transition hover:bg-btn-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-
-            Let&apos;s go
-
+            {isSubmitting ? 'Logging in…' : <>Let&apos;s go</>}
           </button>
 
         </form>

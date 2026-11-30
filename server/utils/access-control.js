@@ -7,7 +7,6 @@ dotenv.config(); // Loads environment variables from .env file, including the PR
 
 exports.accessControl = async function (access_types, req, res, next) {
     try {
-        console.log("access_types :", access_types);
 
         // If access_types is "*", allow everyone
         if (access_types === "*") {
@@ -16,7 +15,6 @@ exports.accessControl = async function (access_types, req, res, next) {
 
         // Get the Authorization header
         const authHeader = req.headers['authorization'];
-        console.log("authHeader :", authHeader);
         
         // If no token is found, return an error asking the user to login
         if (!authHeader) {
@@ -29,7 +27,6 @@ exports.accessControl = async function (access_types, req, res, next) {
 
         // Split the token from "Bearer <token>"
         const token = authHeader.split(" ")[1];
-        console.log("token :", token);
 
         // Handle invalid or missing token
         if (!token || token === "null" || token === "undefined") {
@@ -50,11 +47,18 @@ exports.accessControl = async function (access_types, req, res, next) {
                 return res.status(response.statusCode).send(response);
             }
 
-            console.log("decoded :", decoded);
-
             // Find the user based on decoded user_id
-            let user = await users.findOne({ _id: decoded.user_id }).populate("user_type");
-            console.log("user :", user);
+            // (errors here would otherwise be an unhandled rejection and the request would hang)
+            let user;
+            try {
+                user = await users.findOne({ _id: decoded.user_id }).select("user_type").populate("user_type").lean();
+            } catch (dbError) {
+                let response = error_function({
+                    statusCode: 500,
+                    message: dbError.message || "Something went wrong"
+                });
+                return res.status(response.statusCode).send(response);
+            }
 
             if (!user) {
                 let response = error_function({
@@ -74,11 +78,9 @@ exports.accessControl = async function (access_types, req, res, next) {
 
             // Get the user's type
             let user_type = user.user_type.user_type;
-            console.log("user_type :", user_type);
 
             // Get the allowed roles from access_types and map them to roles defined in control_data
             let allowed = access_types.split(",").map((obj) => control_data[obj]);
-            console.log("allowed :", allowed);
 
             // If the user's role is allowed, proceed to the next middleware
             if (allowed && allowed.includes(user_type)) {

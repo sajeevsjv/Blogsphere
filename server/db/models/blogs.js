@@ -114,4 +114,7 @@ const blogs = new mongoose.Schema(
     { timestamps: true }
 );
 
+// feed is sorted newest-first
+blogs.index({ createdAt: -1 });
+
 module.exports = mongoose.model("blogs", blogs);
