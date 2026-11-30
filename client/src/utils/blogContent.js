@@ -15,3 +15,12 @@ export function stripHtmlToText(html) {
     return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   }
 }
+
+/**
+ * For Cloudinary URLs, swap the stored max width for a smaller one so cards
+ * download a thumbnail instead of the full image. Other URLs are returned unchanged.
+ */
+export function cloudinaryThumb(url, width = 800) {
+  if (typeof url !== "string" || !url.includes("res.cloudinary.com")) return url;
+  return url.replace(/([,/])w_\d+(?=[,/])/, `$1w_${width}`);
+}

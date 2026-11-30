@@ -4,7 +4,7 @@ import { toast } from "react-toastify";
 import { useParams } from "react-router-dom";
 import { ChatBubbleLeftRightIcon, HeartIcon } from "@heroicons/react/24/outline";
 import { HeartIcon as HeartSolid } from "@heroicons/react/24/solid";
-import { io } from "socket.io-client";
+import { socket } from "../utils/socket";
 import BlogHtmlContent from "../components/BlogHtmlContent";
 import { isLikelyHtml } from "../utils/blogContent";
 
@@ -14,6 +14,7 @@ const BlogView = () => {
   const [blog, setBlog] = useState(null);
   const [commentDraft, setCommentDraft] = useState("");
   const [replyDrafts, setReplyDrafts] = useState({});
+  const [isPosting, setIsPosting] = useState(false);
 
   const fetchBlog = async () => {
     try {
@@ -24,7 +25,7 @@ const BlogView = () => {
       });
       setBlog(response.data.data);
     } catch (error) {
-      toast.error(error?.response?.data?.message || "Failed to load article");
+      toast.error(error?.response?.data?.message || "Failed to load article", { toastId: "blog-load-error" });
     }
   };
 
@@ -33,15 +34,13 @@ const BlogView = () => {
   }, [blogId]);
 
   useEffect(() => {
-    const socket = io(import.meta.env.VITE_API_URL);
-    
-    socket.on("like-updated", (data) => {
+    const onLike = (data) => {
       if (data.blogId === blogId) {
         setBlog((prev) => prev ? { ...prev, likes: data.likes } : prev);
       }
-    });
+    };
 
-    socket.on("new-comment", (data) => {
+    const onComment = (data) => {
       if (data.blogId === blogId) {
         setBlog((prev) => {
           if (!prev) return prev;
@@ -53,9 +52,9 @@ const BlogView = () => {
           };
         });
       }
-    });
+    };
 
-    socket.on("new-reply", (data) => {
+    const onReply = (data) => {
       if (data.blogId === blogId) {
         setBlog((prev) => {
           if (!prev) return prev;
@@ -70,10 +69,16 @@ const BlogView = () => {
           return { ...prev, comments };
         });
       }
-    });
+    };
+
+    socket.on("like-updated", onLike);
+    socket.on("new-comment", onComment);
+    socket.on("new-reply", onReply);
 
     return () => {
-      socket.disconnect();
+      socket.off("like-updated", onLike);
+      socket.off("new-comment", onComment);
+      socket.off("new-reply", onReply);
     };
   }, [blogId]);
 
@@ -82,48 +87,68 @@ const BlogView = () => {
       toast.info("Please sign in to like this article");
       return;
     }
+    
+    // Optimistic Update
+    setBlog((prev) => 
+      prev ? {
+        ...prev,
+        liked_by_me: !prev.liked_by_me,
+        likes: prev.liked_by_me ? Math.max(0, prev.likes - 1) : (prev.likes || 0) + 1,
+      } : prev
+    );
+
     try {
-      await axios({
+      const response = await axios({
         url: `${import.meta.env.VITE_API_URL}/blogs/${blogId}/like`,
         method: "POST",
         headers: { Authorization: `Bearer ${authToken}` },
       });
-      fetchBlog();
+      const { likes, liked } = response.data.data;
+      setBlog((prev) => prev ? { ...prev, likes, liked_by_me: liked } : prev);
     } catch (error) {
       toast.error(error?.response?.data?.message || "Could not update like");
+      fetchBlog(); // Revert on error
     }
   };
 
   const handleComment = async () => {
-    if (!commentDraft.trim()) return;
+    if (!commentDraft.trim() || isPosting) return;
+    setIsPosting(true);
     try {
-      await axios({
+      const response = await axios({
         url: `${import.meta.env.VITE_API_URL}/blogs/${blogId}/comments`,
         method: "POST",
         headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
         data: { text: commentDraft.trim() },
       });
       setCommentDraft("");
-      fetchBlog();
+      const comments = response.data?.data?.comments;
+      if (comments) setBlog((prev) => (prev ? { ...prev, comments } : prev));
     } catch (error) {
       toast.error(error?.response?.data?.message || "Could not post comment");
+    } finally {
+      setIsPosting(false);
     }
   };
 
   const handleReply = async (commentId) => {
     const text = (replyDrafts[commentId] || "").trim();
-    if (!text) return;
+    if (!text || isPosting) return;
+    setIsPosting(true);
     try {
-      await axios({
+      const response = await axios({
         url: `${import.meta.env.VITE_API_URL}/blogs/${blogId}/comments/${commentId}/replies`,
         method: "POST",
         headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
         data: { text },
       });
       setReplyDrafts((prev) => ({ ...prev, [commentId]: "" }));
-      fetchBlog();
+      const comments = response.data?.data?.comments;
+      if (comments) setBlog((prev) => (prev ? { ...prev, comments } : prev));
     } catch (error) {
       toast.error(error?.response?.data?.message || "Could not post reply");
+    } finally {
+      setIsPosting(false);
     }
   };
 
@@ -226,9 +251,10 @@ const BlogView = () => {
           <button
             type="button"
             onClick={handleComment}
-            className="rounded-full bg-btn-primary px-6 py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-btn-primary-hover"
+            disabled={isPosting}
+            className="rounded-full bg-btn-primary px-6 py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-btn-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Post
+            {isPosting ? "Posting…" : "Post"}
           </button>
         </div>
 
@@ -259,7 +285,8 @@ const BlogView = () => {
                 <button
                   type="button"
                   onClick={() => handleReply(comment._id)}
-                  className="rounded-full border border-violet-200 bg-white px-4 py-2 text-sm font-bold text-violet-800 transition hover:bg-violet-50 dark:border-fuchsia-800 dark:bg-slate-900 dark:text-fuchsia-200 dark:hover:bg-slate-800"
+                  disabled={isPosting}
+                  className="disabled:cursor-not-allowed disabled:opacity-60 rounded-full border border-violet-200 bg-white px-4 py-2 text-sm font-bold text-violet-800 transition hover:bg-violet-50 dark:border-fuchsia-800 dark:bg-slate-900 dark:text-fuchsia-200 dark:hover:bg-slate-800"
                 >
                   Reply
                 </button>

@@ -12,7 +12,7 @@ import BlogView from "./pages/BlogView";
 function Routing(){
     return(
         <>
-        <ToastContainer />
+        <ToastContainer limit={3} autoClose={2500} newestOnTop pauseOnFocusLoss={false} />
         <Router>
             <Navbar />
             <Routes>

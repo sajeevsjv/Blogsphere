@@ -4,6 +4,7 @@ const { error_function, success_function } = require("../utils/response-handler"
 const users = require("../db/models/users");
 const categoriesModel = require("../db/models/categories");
 const blogs = require("../db/models/blogs");
+const { signUpload, isOwnImageUrl, optimizeUrl, htmlHasOnlyOwnImages } = require("../utils/cloudinary");
 
 const getTokenUserId = (req) => {
     try {
@@ -35,6 +36,20 @@ exports.loadCategories = async (req, res) => {
     }
 };
 
+exports.getUploadSignature = async (req, res) => {
+    try {
+        const data = signUpload(req.query.folder || "covers");
+        const response = success_function({ statusCode: 200, data });
+        return res.status(response.statusCode).send(response);
+    } catch (error) {
+        const response = error_function({
+            statusCode: 400,
+            message: error.message ? error.message : error
+        });
+        return res.status(response.statusCode).send(response);
+    }
+};
+
 exports.createBlog = async (req, res) => {
     try {
         const body = req.body;
@@ -48,14 +63,36 @@ exports.createBlog = async (req, res) => {
             .map((block) => block.value.trim())
             .join("\n\n");
 
+        // Images are uploaded by the browser straight to Cloudinary; we only accept
+        // URLs that point at our own Cloudinary folder (no base64, no hotlinks).
+        const rawContent = body.content || derivedContent || "Untitled content";
+        const badBlock = normalizedBlocks.some((block) =>
+            block.type === "image" ? !isOwnImageUrl(block.value) : !htmlHasOnlyOwnImages(block.value)
+        );
+        if ((body.image && !isOwnImageUrl(body.image)) || !htmlHasOnlyOwnImages(rawContent) || badBlock) {
+            const response = error_function({
+                statusCode: 400,
+                message: "Images must be uploaded through the editor before publishing"
+            });
+            return res.status(response.statusCode).send(response);
+        }
+        const coverUrl = body.image ? optimizeUrl(body.image) : null;
+        const content = rawContent.replace(
+            /(<img\b[^>]*?\bsrc\s*=\s*)(["'])(.*?)\2/gi,
+            (full, prefix, quote, src) => `${prefix}${quote}${optimizeUrl(src)}${quote}`
+        );
+        const blocksWithUrls = normalizedBlocks.map((block) =>
+            block.type === "image" ? { ...block, value: optimizeUrl(block.value) } : block
+        );
+
         const createdBlog = await blogs.create({
             title: body.title,
-            content: body.content || derivedContent || "Untitled content",
-            content_blocks: normalizedBlocks,
+            content,
+            content_blocks: blocksWithUrls,
             author: userId,
             category: body.category,
             tags: Array.isArray(body.tags) ? body.tags : [],
-            image: body.image
+            image: coverUrl || undefined
         });
 
         const response = success_function({
@@ -76,21 +113,70 @@ exports.createBlog = async (req, res) => {
 exports.getAllBlogs = async (req, res) => {
     try {
         const currentUserId = getTokenUserId(req);
-        const allBlogs = await blogs
-            .find()
-            .populate("author", "name email")
-            .sort({ createdAt: -1 });
-        const blogsWithLikeState = allBlogs.map((blog) => {
-            const doc = blog.toObject();
-            doc.liked_by_me = currentUserId
-                ? (doc.liked_by || []).some((id) => id.toString() === currentUserId.toString())
-                : false;
-            return doc;
+        const { page = 1, limit = 6, search = "" } = req.query;
+        
+        const query = {};
+        if (search) {
+            query.$or = [
+                { title: { $regex: search, $options: "i" } },
+                { tags: { $regex: search, $options: "i" } }
+            ];
+        }
+
+        const skip = (parseInt(page) - 1) * parseInt(limit);
+
+        // Run count + page query in parallel, and only send what the feed card needs
+        // (full content, comment threads and liked_by lists are only needed on the single-blog page).
+        const [totalBlogs, allBlogs] = await Promise.all([
+            blogs.countDocuments(query),
+            blogs
+                .find(query)
+                .select("title content category tags image likes liked_by comments._id author createdAt")
+                .populate("author", "name")
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(parseInt(limit))
+                .lean()
+        ]);
+        const totalPages = Math.ceil(totalBlogs / parseInt(limit));
+
+        const blogsWithLikeState = allBlogs.map((doc) => {
+            const likedBy = doc.liked_by || [];
+            const excerpt = String(doc.content || "")
+                .replace(/<img[^>]*>/gi, " ")
+                .replace(/<[^>]+>/g, " ")
+                .replace(/&nbsp;/g, " ")
+                .replace(/\s+/g, " ")
+                .trim()
+                .slice(0, 220);
+            return {
+                _id: doc._id,
+                title: doc.title,
+                excerpt,
+                category: doc.category,
+                tags: doc.tags,
+                image: doc.image,
+                likes: doc.likes,
+                author: doc.author,
+                createdAt: doc.createdAt,
+                comments_count: (doc.comments || []).length,
+                liked_by_me: currentUserId
+                    ? likedBy.some((id) => id.toString() === currentUserId.toString())
+                    : false
+            };
         });
+
         const response = success_function({
             statusCode: 200,
             data: blogsWithLikeState
         });
+        
+        response.pagination = {
+            currentPage: parseInt(page),
+            totalPages,
+            totalBlogs
+        };
+
         return res.status(response.statusCode).send(response);
     } catch (error) {
         const response = error_function({
