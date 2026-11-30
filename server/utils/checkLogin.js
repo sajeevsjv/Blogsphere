@@ -1,6 +1,6 @@
 const error_function = require('./response-handler').error_function;
 const jwt = require("jsonwebtoken");
-const users = require("../db/models/users");
+const users = require("../database/models/users");
 const dotenv = require("dotenv");
 dotenv.config();
 

@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const users = require('../db/models/users');
+const users = require('../database/models/users');
 const bcrypt = require('bcrypt');
 const { success_function, error_function } = require("../utils/response-handler");
 

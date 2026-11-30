@@ -1,9 +1,9 @@
 const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
 const { error_function, success_function } = require("../utils/response-handler");
-const users = require("../db/models/users");
-const categoriesModel = require("../db/models/categories");
-const blogs = require("../db/models/blogs");
+const users = require("../database/models/users");
+const categoriesModel = require("../database/models/categories");
+const blogs = require("../database/models/blogs");
 const { signUpload, isOwnImageUrl, optimizeUrl, htmlHasOnlyOwnImages } = require("../utils/cloudinary");
 
 const getTokenUserId = (req) => {

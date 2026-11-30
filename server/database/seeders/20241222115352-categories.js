@@ -1,9 +1,9 @@
-'use strict';
 
-module.exports = {
-  up: (models, mongoose) => {
+const Category = require("../models/categories");
 
-    return models.categories.insertMany([
+const seedCategories = async () => {
+  try {
+    const categories = [
       {
         _id: "6747391e0667ff4f30be9dbb",
         category: "Technology",
@@ -67,31 +67,26 @@ module.exports = {
       {
         _id: "6758508b02b62a1ec2a5680c",
         category: "Personal Blogs",
-      }
-    ]).then(res => {
-      // Prints the number of inserted categories
-      console.log(res.insertedCount);
-    });
-  },
+      },
+    ];
 
-  down: (models, mongoose) => {
-    /*
-      Add reverting commands here.
-      Return a promise to correctly handle asynchronicity.
+    const operations = categories.map((category) => ({
+      updateOne: {
+        filter: { _id: category._id },
+        update: { $set: { category: category.category } },
+        upsert: true,
+      },
+    }));
 
-      Example:
-      return models.Test.bulkWrite([
-        {
-          deleteOne: {
-            filter: {
-              name: 'first test'
-            }
-          }
-        }
-      ]).then(res => {
-      // Prints the number of deleted categories
-      console.log(res.deletedCount);
-      });
-    */
+    const result = await Category.bulkWrite(operations);
+
+    console.log(
+      `Categories seeded successfully: ${result.upsertedCount} inserted, ${result.modifiedCount} updated`
+    );
+  } catch (error) {
+    console.error("Category seeding failed:", error);
+    throw error;
   }
 };
+
+module.exports = seedCategories;

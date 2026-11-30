@@ -24,7 +24,7 @@ io.on("connection", (socket) => {
 
 const dotenv = require("dotenv");
 dotenv.config();
-const mongoConnect = require("./db/connect");
+const mongoConnect = require("./database/connect");
 const userRoutes = require("./routes/userRoutes");
 const authRoutes = require("./routes/authRoutes");
 const blogRoutes = require("./routes/blogRoutes")

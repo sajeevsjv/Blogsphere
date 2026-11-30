@@ -1,4 +1,4 @@
-const users = require("../db/models/users");
+const users = require("../database/models/users");
 const control_data = require("./control_data.json"); // Contains role mappings like { "1": "admin", "2": "employee" }
 const jwt = require("jsonwebtoken");
 const { success_function, error_function } = require("./response-handler");

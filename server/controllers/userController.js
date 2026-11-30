@@ -1,5 +1,5 @@
-const users = require('../db/models/users');
-const user_types = require("../db/models/user_types");
+const users = require('../database/models/users');
+const user_types = require("../database/models/user_types");
 const { success_function, error_function } = require('../utils/response-handler');
 const bcrypt = require('bcrypt');
 const sendEmail = require("../utils/send-email").sendEmail;
@@ -9,20 +9,36 @@ const jwt = require('jsonwebtoken');
 exports.signup = async function (req, res) {
   try {
 
-    let body = req.body;
+    // Only take the fields a user may set themselves. Never trust user_type (or
+    // anything else) from the request body, or anyone could sign up as admin.
     let name = req.body.name;
     let emails = req.body.email;
-    let password = body.password;
+    let password = req.body.password;
+
+    if (!emails || !password) {
+      let response = error_function({
+        statusCode: 400,
+        message: 'Email and password are required'
+      });
+      res.status(response.statusCode).send(response);
+      return;
+    }
 
     let findUser = await users.findOne({ email: emails });
-    
 
-    let user_type_fromSignup = body.user_type;
-    let usertype = await  user_types.findOne({user_type : user_type_fromSignup || "user"});
-    if(usertype){
-      body.user_type = usertype._id;
+    // Public signup always creates a regular user.
+    let usertype = await user_types.findOne({ user_type: "user" });
+    if (!usertype) {
+      let response = error_function({
+        statusCode: 500,
+        message: 'User types are not set up. Run "npm run seed" on the server.'
+      });
+      res.status(response.statusCode).send(response);
+      return;
     }
-    
+
+    let body = { name, email: emails, user_type: usertype._id };
+
     if (findUser) {
       let response = error_function({
         statusCode: 400,
